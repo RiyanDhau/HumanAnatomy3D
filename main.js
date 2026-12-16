@@ -60,6 +60,25 @@ for (const id in LAYERS) {
   $('layers').append(l);
 }
 $('load').remove();
+const MODES = {'Full body':['skin'], Muscular:['muscles','skeleton'], Skeletal:['skeleton'], Nervous:['nerves','skeleton'], Circulatory:['arteries','veins','skeleton'], Organs:['organs','skeleton']};
+const boxes = () => [...$('layers').querySelectorAll('input')];
+const mark = name => [...$('modes').children].forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
+for (const [name, on] of Object.entries(MODES)) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.onclick = () => {
+    Object.keys(LAYERS).forEach((id, i) => groups[id].visible = boxes()[i].checked = on.includes(id));
+    $('all').click(); mark(name);
+  };
+  $('modes').append(b);
+}
+mark('Muscular');
+$('layers').addEventListener('change', () => mark());
+const DIR = {Front:[0,1], Back:[0,-1], Left:[1,0], Right:[-1,0]};  // the body's own left and right
+for (const b of $('views').children) b.onclick = () => {
+  const [x, z] = DIR[b.textContent];
+  controls.target.set(0, .9, 0); camera.position.set(x*3.6, .9, z*3.6);
+};
 $('ex').oninput = e => parts.forEach(n => n.position.copy(n.userData.base).addScaledVector(n.userData.off, +e.target.value));
 $('iso').onclick = () => selected && body.traverse(o => { if (o.isMesh) o.visible = o.userData.node === selected.userData.node; });
 $('all').onclick = () => body.traverse(o => { if (o.isMesh) o.visible = true; });

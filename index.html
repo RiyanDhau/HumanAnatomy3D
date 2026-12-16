@@ -5,10 +5,16 @@ body{margin:0;overflow:hidden;background:#17232b;color:#e8eef0;font:14px/1.5 sys
 #ui{top:12px;left:12px}#info{bottom:12px;right:12px}
 label{display:block;margin:4px 0}button{margin:6px 4px 0 0;padding:6px 10px;border:0;border-radius:6px;background:#e8d9b5;color:#17232b;cursor:pointer}
 h2{margin:0 0 4px;font-size:18px}small{opacity:.7}
+#modes{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:#22333df0;border-radius:10px;max-width:calc(100vw - 24px);overflow-x:auto;box-sizing:border-box}
+#views{position:fixed;bottom:12px;left:12px;display:flex}
+#modes button{margin:0;background:none;color:#e8eef0;white-space:nowrap}
+#modes button[aria-pressed=true]{background:#e8d9b5;color:#17232b}
+#ui{top:68px}
 </style>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head><body>
-<div class="p" id="ui"><div id="layers"></div>
+<nav id="modes" aria-label="View mode"></nav><div id="views"><button>Front</button><button>Back</button><button>Left</button><button>Right</button></div>
+<div class="p" id="ui"><b>Layers</b><div id="layers"></div>
 <label>Expand parts <input id="ex" type="range" min="0" max="1" step="0.01" value="0"></label>
 <button id="iso">Show only selected</button><button id="all">Show all</button><div id="load">Loading…</div></div>
 <div class="p" id="info"><h2 id="name">Click a body part</h2><div id="desc">Drag to rotate, scroll to zoom, right-drag to move.</div>
