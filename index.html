@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anatomy Viewer</title>
+<style>
+body{margin:0;overflow:hidden;background:#17232b;color:#e8eef0;font:14px/1.5 system-ui,sans-serif}
+.p{position:fixed;background:#22333df0;border-radius:10px;padding:14px;max-width:270px}
+#ui{top:12px;left:12px}#info{bottom:12px;right:12px}
+label{display:block;margin:4px 0}button{margin:6px 4px 0 0;padding:6px 10px;border:0;border-radius:6px;background:#e8d9b5;color:#17232b;cursor:pointer}
+h2{margin:0 0 4px;font-size:18px}small{opacity:.7}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<div class="p" id="ui"><div id="layers"></div>
+<label>Expand parts <input id="ex" type="range" min="0" max="1" step="0.01" value="0"></label>
+<button id="iso">Show only selected</button><button id="all">Show all</button><div id="load">Loading…</div></div>
+<div class="p" id="info"><h2 id="name">Click a body part</h2><div id="desc">Drag to rotate, scroll to zoom, right-drag to move.</div>
+<p><small>Models: Z-Anatomy (CC BY-SA 4.0), from BodyParts3D © DBCLS (CC BY-SA 2.1 JP)</small></p></div>
+<script type="module" src="main.js"></script></body></html>
