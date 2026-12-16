@@ -3,7 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {INFO, LAYER_INFO} from './info.js';
+import {INFO, LAYER_INFO, AREA} from './info.js';
 
 const LAYERS = {skin:0xc99a7e, muscles:0xa8463d, skeleton:0xe6dac0, nerves:0xe8c64a, arteries:0xc0272d, veins:0x3a62b8, organs:0xb5706a};
 const $ = id => document.getElementById(id);
@@ -12,6 +12,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 document.body.prepend(renderer.domElement);
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
 const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 3, 3); scene.add(sun);
@@ -19,9 +20,9 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth/innerHeight, .01, 50);
 camera.position.set(0, .9, 3.6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, .9, 0);
+controls.enableDamping = true; controls.minDistance = .25; controls.maxDistance = 7; controls.autoRotateSpeed = 1.5;
 const body = new THREE.Group(); scene.add(body);
 const groups = {}, parts = [];
-let selected = null;
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 await Promise.all(Object.entries(LAYERS).map(async ([id, color]) => {
@@ -29,7 +30,7 @@ await Promise.all(Object.entries(LAYERS).map(async ([id, color]) => {
   for (const node of [...gltf.scene.children]) {
     const i = gltf.parser.associations.get(node)?.nodes;
     const name = (gltf.parser.json.nodes[i]?.name ?? node.name)
-      .replace(/\.l$/i, ' (left)').replace(/\.r$/i, ' (right)').replace(/_/g, ' ');
+      .replace(/\.l$/i, ' (left)').replace(/\.r$/i, ' (right)').replace(/_/g, ' ').replace(/^\?+$/, 'Unnamed structure');
     node.traverse(o => {
       if (!o.isMesh) return;
       o.material = new THREE.MeshStandardMaterial({color, roughness:.55});
@@ -52,54 +53,188 @@ for (const n of parts) {
   n.userData = {base:n.position.clone(), off:off.divideScalar(s)};
 }
 
+// ---------- female organs: simple shapes placed inside the male-based model ----------
+const female = new THREE.Group(); scene.add(female);
+const boxOf = re => { const b = new THREE.Box3(); parts.forEach(n => n.traverse(o => { if (o.isMesh && re.test(o.userData.name)) b.expandByObject(o); })); return b; };
+function shape(name, geo, color, pos, scale = [1,1,1]) {
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:.5}));
+  m.position.copy(pos); m.scale.set(...scale);
+  m.userData = {name, layer:'organs', node:m, extra:true};
+  female.add(m); return m;
+}
+const V = (x,y,z) => new THREE.Vector3(x,y,z), ball = r => new THREE.SphereGeometry(r, 32, 24);
+const tube = pts => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, .006, 10);
+{
+  const bl = boxOf(/urinary bladder|^bladder/i);
+  const p = bl.isEmpty() ? V(0, .9, 0) : bl.getCenter(V()).add(V(0, .03, -.03));
+  shape('Uterus', ball(.028), 0xd9648a, p, [1,1.3,.75]);
+  shape('Vagina', new THREE.CylinderGeometry(.012,.012,.07,20), 0xc45579, p.clone().add(V(0,-.065,.005)));
+  for (const [s, side] of [[1,'left'],[-1,'right']]) {
+    shape(`Fallopian tube (${side})`, tube([V(s*.022,.022,0), V(s*.05,.035,0), V(s*.07,.012,0)].map(v => v.add(p))), 0xe58aa8, V(0,0,0));
+    shape(`Ovary (${side})`, ball(.014), 0xf0c6a0, p.clone().add(V(s*.065,0,0)), [1.3,1,1]);
+  }
+  const chest = boxOf(/pectoralis major/i);
+  if (!chest.isEmpty()) for (const [s, side] of [[1,'left'],[-1,'right']]) {
+    const b = shape(`Breast (${side})`, ball(.055), 0xd8a58c, V(s*.085, chest.min.y + .06, chest.max.z - .012), [1,.95,.7]);
+    b.userData.breast = true;
+  }
+}
+
+// ---------- visibility ----------
+const MALE = /testi|penis|prostat|epididym|deferen|seminal|scrot|spermatic|cavernos|spongios|glans|cremaster|ejaculat/i;
+const meshes = [];
+[body, female].forEach(g => g.traverse(o => { if (o.isMesh) meshes.push(o); }));
+female.children.forEach(m => m.userData.base = m.position.clone());
+let sex = 'male', selected = null, isolated = false;
+function apply() {
+  for (const o of meshes) {
+    const u = o.userData;
+    let v = !(sex === 'female' && MALE.test(u.name));
+    if (u.extra) v = sex === 'female' && (u.breast ? groups.skin.visible || groups.muscles.visible : groups.organs.visible || !groups.skin.visible);
+    o.visible = v && (!isolated || o === selected);
+  }
+  $('iso').setAttribute('aria-pressed', isolated);
+}
+const shown = o => o.visible && (o.userData.extra || groups[o.userData.layer].visible);
+
+// ---------- toolbar ----------
 for (const id in LAYERS) {
   groups[id].visible = id === 'muscles' || id === 'skeleton';
   const l = document.createElement('label');
-  l.innerHTML = `<input type="checkbox" ${groups[id].visible ? 'checked' : ''}> ${id[0].toUpperCase() + id.slice(1)}`;
-  l.firstChild.onchange = e => groups[id].visible = e.target.checked;
+  l.innerHTML = `<input type="checkbox" data-id="${id}"> ${id[0].toUpperCase() + id.slice(1)}<i style="background:#${LAYERS[id].toString(16)}"></i>`;
+  l.firstChild.onchange = e => { groups[id].visible = e.target.checked; mark(); apply(); };
   $('layers').append(l);
 }
-$('load').remove();
-const MODES = {'Full body':['skin'], Muscular:['muscles','skeleton'], Skeletal:['skeleton'], Nervous:['nerves','skeleton'], Circulatory:['arteries','veins','skeleton'], Organs:['organs','skeleton']};
-const boxes = () => [...$('layers').querySelectorAll('input')];
+const sync = () => $('layers').querySelectorAll('input').forEach(c => c.checked = groups[c.dataset.id].visible);
+const MODES = {'Full body':['skin'], Muscles:['muscles','skeleton'], Skeleton:['skeleton'], Nerves:['nerves','skeleton'], Blood:['arteries','veins','skeleton'], Organs:['organs','skeleton']};
 const mark = name => [...$('modes').children].forEach(b => b.setAttribute('aria-pressed', b.textContent === name));
+function show(on) { for (const id in LAYERS) groups[id].visible = on.includes(id); isolated = false; sync(); apply(); }
 for (const [name, on] of Object.entries(MODES)) {
   const b = document.createElement('button');
-  b.textContent = name;
-  b.onclick = () => {
-    Object.keys(LAYERS).forEach((id, i) => groups[id].visible = boxes()[i].checked = on.includes(id));
-    $('all').click(); mark(name);
-  };
+  b.textContent = name; b.onclick = () => { show(on); mark(name); };
   $('modes').append(b);
 }
-mark('Muscular');
-$('layers').addEventListener('change', () => mark());
-const DIR = {Front:[0,1], Back:[0,-1], Left:[1,0], Right:[-1,0]};  // the body's own left and right
+
+// ---------- camera glide ----------
+let goal = null;
+const fly = (target, pos) => goal = {target, pos};
+controls.addEventListener('start', () => goal = null);
+const DIR = {Front:[0,1], Back:[0,-1], Left:[1,0], Right:[-1,0]};
+const far = () => innerWidth < 760 ? 5 : 3.8;
 for (const b of $('views').children) b.onclick = () => {
-  const [x, z] = DIR[b.textContent];
-  controls.target.set(0, .9, 0); camera.position.set(x*3.6, .9, z*3.6);
+  const [x, z] = DIR[b.textContent]; fly(V(0,.9,0), V(x*far(), .9, z*far()));
 };
-$('ex').oninput = e => parts.forEach(n => n.position.copy(n.userData.base).addScaledVector(n.userData.off, +e.target.value));
-$('iso').onclick = () => selected && body.traverse(o => { if (o.isMesh) o.visible = o.userData.node === selected.userData.node; });
-$('all').onclick = () => body.traverse(o => { if (o.isMesh) o.visible = true; });
+let expand = 0;
+$('ex').oninput = e => expand = +e.target.value;
+$('iso').onclick = () => { if (selected) { isolated = !isolated; apply(); } };
+$('spin').onclick = e => { controls.autoRotate = !controls.autoRotate; e.target.setAttribute('aria-pressed', controls.autoRotate); };
+$('all').onclick = () => { select(null); show(MODES.Muscles); mark('Muscles'); $('ex').value = expand = 0; fly(V(0,.9,0), V(0,.9,far())); };
+document.querySelectorAll('[data-sex]').forEach(b => b.onclick = () => {
+  sex = b.dataset.sex; select(null); apply();
+  document.querySelectorAll('[data-sex]').forEach(x => x.setAttribute('aria-pressed', x === b));
+  if (sex === 'female') { groups.organs.visible = true; sync(); mark(); apply(); }
+});
+
+// ---------- symptom help ----------
+const SYMPTOMS = {
+  Pain:'Rest the area and note when it started and what makes it worse.',
+  Swelling:'Rest, raise the area if you can, and use a wrapped cold pack for a new injury.',
+  Redness:'Watch whether it spreads or feels hot, which can mean infection.',
+  Dryness:'Use a gentle moisturiser on skin and avoid very hot water. For dry eyes or mouth, ask a doctor.',
+  Itching:'Avoid scratching and think about any new soap, food or medicine.',
+  Numbness:'Change position. If it is sudden or one-sided, get help immediately.',
+  Weakness:'Avoid heavy use. Sudden weakness needs urgent care.',
+  Injury:'Stop using the part. Do not force movement if you suspect a fracture.'
+};
+for (const s in SYMPTOMS) {
+  const b = document.createElement('button');
+  b.textContent = s; b.setAttribute('aria-pressed', false); b.onclick = () => advise(b, s);
+  $('symptoms').append(b);
+}
+function advise(btn, s) {
+  [...$('symptoms').children].forEach(x => x.setAttribute('aria-pressed', x === btn));
+  const {name, layer} = selected.userData;
+  const area = AREA.find(([r]) => r.test(name))?.[1] ?? (layer === 'skin' ? 'skin' : name.replace(/\s*\(.*?\)/g, ''));
+  const q = encodeURIComponent(`${area} ${s.toLowerCase()}`);
+  const link = (url, t) => `<a href="${url}" target="_blank" rel="noopener">${t}</a>`;
+  $('advice').innerHTML = `<p style="margin-top:10px">${SYMPTOMS[s]}</p>
+    <p class="warn">Chest pain, trouble breathing, sudden one-sided numbness or weakness, heavy bleeding or a severe injury: call an ambulance (102 in Nepal) now. If it is severe, worsening or lasts more than a few days, see a doctor.</p>`
+    + link(`https://vsearch.nlm.nih.gov/vivisimo/cgi-bin/query-meta?v%3Aproject=medlineplus&v%3Asources=medlineplus-bundle&query=${q}`, 'Read on MedlinePlus')
+    + link(`https://www.nhs.uk/search/results?q=${q}`, 'Read on NHS')
+    + link(`https://www.google.com/search?q=${q}+causes+when+to+see+a+doctor`, 'Search Google');
+}
+
+// ---------- selection ----------
+function select(mesh) {
+  selected?.material.emissive.set(0);
+  selected = mesh; isolated &&= !!mesh;
+  $('help').hidden = !mesh; $('advice').innerHTML = '';
+  $('info').classList.toggle('empty', !mesh);
+  [...$('symptoms').children].forEach(x => x.setAttribute('aria-pressed', false));
+  if (mesh) {
+    const {name, layer} = mesh.userData;
+    mesh.material.emissive.set(0x1f8f7a);
+    $('name').textContent = name;
+    $('desc').textContent = INFO.find(([r]) => r.test(name))?.[1] ?? LAYER_INFO[layer];
+  } else {
+    $('name').textContent = 'Tap a body part';
+    $('desc').textContent = 'Drag to rotate, scroll or pinch to zoom, right-drag to move.';
+  }
+  apply();
+}
+$('close').onclick = () => select(null);
 
 const ray = new THREE.Raycaster();
-let down;
-renderer.domElement.onpointerdown = e => down = [e.clientX, e.clientY];
-renderer.domElement.onpointerup = e => {
-  if (Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
+const pick = e => {
   ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2), camera);
-  const hit = ray.intersectObjects(Object.values(groups).filter(g => g.visible)).find(h => h.object.visible);
-  selected?.material.emissive.set(0);
-  selected = hit?.object;
-  if (!selected) return;
-  selected.material.emissive.set(0x1f8f7a);
-  const {name, layer} = selected.userData;
-  $('name').textContent = name;
-  $('desc').textContent = INFO.find(([r]) => r.test(name))?.[1] ?? LAYER_INFO[layer];
+  return ray.intersectObjects(meshes.filter(shown), false)[0]?.object;
 };
+let down, last = 0;
+const el = renderer.domElement;
+el.onpointerdown = e => { down = [e.clientX, e.clientY]; $('tip').hidden = true; };
+el.onpointerup = e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 5) select(pick(e) ?? null); down = null; };
+el.onpointermove = e => {
+  if (down || e.pointerType !== 'mouse' || e.timeStamp - last < 90) return;
+  last = e.timeStamp;
+  const hit = pick(e), tip = $('tip');
+  el.style.cursor = hit ? 'pointer' : 'grab'; tip.hidden = !hit;
+  if (hit) { tip.textContent = hit.userData.name; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 14 + 'px'; }
+};
+el.onpointerleave = () => $('tip').hidden = true;
+
+// ---------- search ----------
+for (const n of new Set(meshes.map(o => o.userData.name))) $('names').append(new Option(n));
+$('search').onchange = e => {
+  const q = e.target.value.trim().toLowerCase(); if (!q) return;
+  const ok = o => !(sex === 'female' ? MALE.test(o.userData.name) : o.userData.extra);
+  const list = meshes.filter(ok);
+  const m = list.find(o => o.userData.name.toLowerCase() === q) ?? list.find(o => o.userData.name.toLowerCase().includes(q));
+  if (!m) { e.target.setCustomValidity('No part found. Try another name.'); e.target.reportValidity(); return; }
+  if (!m.userData.extra) { groups[m.userData.layer].visible = true; sync(); }
+  isolated = false; select(m);
+  const c = new THREE.Box3().setFromObject(m).getCenter(V());
+  fly(c, c.clone().add(V(0, 0, c.z < -.05 ? -1.2 : 1.2)));
+};
+$('search').oninput = e => e.target.setCustomValidity('');
+
+sync(); mark('Muscles'); apply(); $('info').classList.add('empty');
+camera.position.z = far(); $('load').remove();
 addEventListener('resize', () => {
   camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+const clock = new THREE.Clock(), tmp = V();
+let spread = 0;
+renderer.setAnimationLoop(() => {
+  const k = still ? 1 : 1 - Math.exp(-8 * clock.getDelta());
+  if (goal) {
+    controls.target.lerp(goal.target, k); camera.position.lerp(goal.pos, k);
+    if (camera.position.distanceTo(goal.pos) < .005) goal = null;
+  }
+  if (Math.abs(expand - spread) > .0005) {
+    spread += (expand - spread) * k;
+    parts.forEach(n => n.position.copy(n.userData.base).addScaledVector(n.userData.off, spread));
+    female.children.forEach(m => m.position.copy(m.userData.base).add(tmp.set(0, 0, spread * .6)));
+  }
+  controls.update(); renderer.render(scene, camera);
+});

@@ -1,22 +1,29 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Anatomy Viewer</title>
-<style>
-body{margin:0;overflow:hidden;background:#17232b;color:#e8eef0;font:14px/1.5 system-ui,sans-serif}
-.p{position:fixed;background:#22333df0;border-radius:10px;padding:14px;max-width:270px}
-#ui{top:12px;left:12px}#info{bottom:12px;right:12px}
-label{display:block;margin:4px 0}button{margin:6px 4px 0 0;padding:6px 10px;border:0;border-radius:6px;background:#e8d9b5;color:#17232b;cursor:pointer}
-h2{margin:0 0 4px;font-size:18px}small{opacity:.7}
-#modes{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;background:#22333df0;border-radius:10px;max-width:calc(100vw - 24px);overflow-x:auto;box-sizing:border-box}
-#views{position:fixed;bottom:12px;left:12px;display:flex}
-#modes button{margin:0;background:none;color:#e8eef0;white-space:nowrap}
-#modes button[aria-pressed=true]{background:#e8d9b5;color:#17232b}
-#ui{top:68px}
-</style>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Anatomy Viewer</title>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head><body>
-<nav id="modes" aria-label="View mode"></nav><div id="views"><button>Front</button><button>Back</button><button>Left</button><button>Right</button></div>
-<div class="p" id="ui"><b>Layers</b><div id="layers"></div>
-<label>Expand parts <input id="ex" type="range" min="0" max="1" step="0.01" value="0"></label>
-<button id="iso">Show only selected</button><button id="all">Show all</button><div id="load">Loading…</div></div>
-<div class="p" id="info"><h2 id="name">Click a body part</h2><div id="desc">Drag to rotate, scroll to zoom, right-drag to move.</div>
-<p><small>Models: Z-Anatomy (CC BY-SA 4.0), from BodyParts3D © DBCLS (CC BY-SA 2.1 JP)</small></p></div>
+<header class="glass" id="top">
+  <div class="seg" id="sex" aria-label="Body"><button data-sex="male" aria-pressed="true">♂ Male</button><button data-sex="female" aria-pressed="false">♀ Female</button></div>
+  <input id="search" list="names" placeholder="Search a part, e.g. femur" aria-label="Search parts"><datalist id="names"></datalist>
+</header>
+<aside class="glass" id="layers"><h3>Layers</h3></aside>
+<aside class="glass" id="info" aria-live="polite">
+  <button id="close" aria-label="Close">×</button>
+  <h2 id="name">Tap a body part</h2><p id="desc">Drag to rotate, scroll or pinch to zoom, right-drag to move.</p>
+  <div id="help" hidden>
+    <h3>What's happening here?</h3><div id="symptoms"></div>
+    <div id="advice"></div>
+  </div>
+  <small>Learning tool, not a diagnosis. Models: Z-Anatomy (CC BY-SA 4.0), from BodyParts3D © DBCLS (CC BY-SA 2.1 JP). Female organs are simplified shapes.</small>
+</aside>
+<nav class="glass" id="dock">
+  <div class="seg" id="modes"></div>
+  <div class="row">
+    <div class="seg" id="views"><button>Front</button><button>Back</button><button>Left</button><button>Right</button></div>
+    <label>Expand <input id="ex" type="range" min="0" max="1" step="0.01" value="0"></label>
+    <button id="iso">Isolate</button><button id="spin" aria-pressed="false">Spin</button><button id="all">Reset</button>
+  </div>
+</nav>
+<div id="tip" hidden></div><div id="load">Loading body…</div>
 <script type="module" src="main.js"></script></body></html>
