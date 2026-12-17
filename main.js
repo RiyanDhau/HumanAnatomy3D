@@ -50,7 +50,7 @@ body.updateMatrixWorld(true);
 const mid = new THREE.Vector3(0, .9, 0);
 for (const n of parts) {
   const off = new THREE.Box3().setFromObject(n).getCenter(new THREE.Vector3()).sub(mid);
-  n.userData = {base:n.position.clone(), off:off.divideScalar(s)};
+  Object.assign(n.userData, {base:n.position.clone(), off:off.divideScalar(s)});
 }
 
 // ---------- female organs: simple shapes placed inside the male-based model ----------
@@ -156,19 +156,30 @@ function advise(btn, s) {
   const {name, layer} = selected.userData;
   const area = AREA.find(([r]) => r.test(name))?.[1] ?? (layer === 'skin' ? 'skin' : name.replace(/\s*\(.*?\)/g, ''));
   const q = encodeURIComponent(`${area} ${s.toLowerCase()}`);
+  const remedy = encodeURIComponent(`${area} ${s.toLowerCase()} causes remedies when to see a doctor`);
   const link = (url, t) => `<a href="${url}" target="_blank" rel="noopener">${t}</a>`;
-  $('advice').innerHTML = `<p style="margin-top:10px">${SYMPTOMS[s]}</p>
+  $('advice').innerHTML = `<p style="margin-top:10px">${SYMPTOMS[s] ?? ''}</p>
     <p class="warn">Chest pain, trouble breathing, sudden one-sided numbness or weakness, heavy bleeding or a severe injury: call an ambulance (102 in Nepal) now. If it is severe, worsening or lasts more than a few days, see a doctor.</p>`
     + link(`https://vsearch.nlm.nih.gov/vivisimo/cgi-bin/query-meta?v%3Aproject=medlineplus&v%3Asources=medlineplus-bundle&query=${q}`, 'Read on MedlinePlus')
     + link(`https://www.nhs.uk/search/results?q=${q}`, 'Read on NHS')
-    + link(`https://www.google.com/search?q=${q}+causes+when+to+see+a+doctor`, 'Search Google');
+    + link(`https://www.google.com/search?q=${remedy}`, 'Search Google');
 }
+
+function ask() {
+  const text = $('query').value.trim();
+  if (!selected || !text) return;
+  const known = Object.keys(SYMPTOMS).find(k => k.toLowerCase() === text.toLowerCase());
+  advise(null, known ?? text);
+  window.open($('advice').querySelector('a:last-child').href, '_blank', 'noopener');
+}
+$('go').onclick = ask;
+$('query').onkeydown = e => { if (e.key === 'Enter') ask(); };
 
 // ---------- selection ----------
 function select(mesh) {
   selected?.material.emissive.set(0);
   selected = mesh; isolated &&= !!mesh;
-  $('help').hidden = !mesh; $('advice').innerHTML = '';
+  $('help').hidden = !mesh; $('advice').innerHTML = ''; $('query').value = '';
   $('info').classList.toggle('empty', !mesh);
   [...$('symptoms').children].forEach(x => x.setAttribute('aria-pressed', false));
   if (mesh) {
@@ -208,7 +219,7 @@ $('search').onchange = e => {
   const q = e.target.value.trim().toLowerCase(); if (!q) return;
   const ok = o => !(sex === 'female' ? MALE.test(o.userData.name) : o.userData.extra);
   const list = meshes.filter(ok);
-  const m = list.find(o => o.userData.name.toLowerCase() === q) ?? list.find(o => o.userData.name.toLowerCase().includes(q));
+  const m = list.find(o => o.userData.name.toLowerCase() === q) ?? list.find(o => o.userData.name.toLowerCase().replace(/ \((left|right)\)/, '') === q) ?? list.find(o => o.userData.name.toLowerCase().includes(q));
   if (!m) { e.target.setCustomValidity('No part found. Try another name.'); e.target.reportValidity(); return; }
   if (!m.userData.extra) { groups[m.userData.layer].visible = true; sync(); }
   isolated = false; select(m);

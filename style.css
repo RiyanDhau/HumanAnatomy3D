@@ -32,3 +32,5 @@ input{accent-color:var(--hi)}
  #info.empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#ask{display:flex;gap:6px;margin-bottom:8px}
+#ask input{flex:1;min-width:0}

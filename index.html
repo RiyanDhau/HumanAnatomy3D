@@ -12,7 +12,8 @@
   <button id="close" aria-label="Close">×</button>
   <h2 id="name">Tap a body part</h2><p id="desc">Drag to rotate, scroll or pinch to zoom, right-drag to move.</p>
   <div id="help" hidden>
-    <h3>What's happening here?</h3><div id="symptoms"></div>
+    <h3>What's happening here?</h3><div id="ask"><input id="query" placeholder="Type a problem, e.g. swelling" aria-label="Describe the problem"><button id="go">Search web</button></div>
+    <div id="symptoms"></div>
     <div id="advice"></div>
   </div>
   <small>Learning tool, not a diagnosis. Models: Z-Anatomy (CC BY-SA 4.0), from BodyParts3D © DBCLS (CC BY-SA 2.1 JP). Female organs are simplified shapes.</small>
@@ -26,4 +27,4 @@
   </div>
 </nav>
 <div id="tip" hidden></div><div id="load">Loading body…</div>
-<script type="module" src="main.js"></script></body></html>
+<script type="module" src="main.js?v=2"></script></body></html>

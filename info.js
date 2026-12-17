@@ -1,5 +1,7 @@
 // [name pattern, description + function]. First match wins. Add your own here.
 export const INFO = [
+ [/patella(?!r)/i,'Kneecap. It protects the front of the knee joint.'],
+ [/clavicle/i,'Collarbone. It links the shoulder to the chest.'],
  [/uterus/i,'Womb. Function: holds and nourishes the baby during pregnancy; its lining is shed during periods.'],
  [/ovar/i,'Ovary. Function: releases eggs and makes oestrogen and progesterone.'],
  [/fallopian/i,'Fallopian tube. Function: carries the egg to the uterus; fertilisation usually happens here.'],
@@ -23,7 +25,7 @@ export const INFO = [
  [/sciatic/i,'Thickest nerve. Function: supplies the back of the thigh and the lower leg.'],
  [/vagus/i,'Tenth cranial nerve. Function: helps control heart rate and digestion.'],
  [/gyrus|sulcus|lobe of brain|cerebell/i,'Part of the brain. Function: processes movement, senses, thought or memory depending on the area.'],
- [/retina|lens|sclera|vitreous/i,'Part of the eye. Function: helps focus light and see.'],
+ [/retina(?!c)|lens|sclera|vitreous/i,'Part of the eye. Function: helps focus light and see.'],
  [/atrium|^(left|right) ventricle$|heart/i,'Part of the heart. Function: pumps blood to the lungs and body.'],
  [/aorta|aortic/i,'Largest artery. Function: carries oxygen-rich blood from the heart.'],
  [/lung(?!.*(vein|artery))/i,'Lung. Function: swaps oxygen and carbon dioxide.'],
@@ -37,4 +39,4 @@ export const INFO = [
 ];
 export const LAYER_INFO = {skin:'Skin. Function: protects the body, controls temperature and senses touch.',muscles:'A muscle or tendon. Function: produces or transfers movement.',skeleton:'Part of the skeleton. Function: support, protection and leverage.',nerves:'Part of the nervous system. Function: carries or processes signals.',arteries:'A blood vessel. Function: transports blood.',veins:'A blood vessel. Function: transports blood.',organs:'An internal organ or part of one.'};
 // plain words used for web searches
-export const AREA = [[/uterus|ovar|fallopian|vagina/i,'female pelvic'],[/breast/i,'breast'],[/testi|penis|prostat|scrot/i,'male genital'],[/heart|atri|coronary|ventric/i,'chest heart'],[/lung|bronch/i,'lung'],[/liver|stomach|spleen|intestin|colon/i,'abdomen'],[/kidney|bladder|ureter/i,'urinary'],[/eye|retina|lens|sclera|palpebr|tars/i,'eye'],[/femur|femoral|quadric|thigh/i,'thigh'],[/tibia|fibula|gastrocnem|soleus/i,'lower leg'],[/humer|brachi/i,'upper arm'],[/deltoid|scapul|clavic/i,'shoulder'],[/rib|pector|stern/i,'chest'],[/vertebra|lumbar|sacr/i,'back'],[/gyrus|sulcus|frontal|parietal|occipital/i,'head'],[/glute|hip/i,'hip'],[/hand|metacarp|carp|pollic/i,'hand'],[/foot|tars|metatars|halluc|plantar/i,'foot']];
+export const AREA = [[/patell|knee/i,'knee'],[/uterus|ovar|fallopian|vagina/i,'female pelvic'],[/breast/i,'breast'],[/testi|penis|prostat|scrot/i,'male genital'],[/heart|atri|coronary|ventric/i,'chest heart'],[/lung|bronch/i,'lung'],[/liver|stomach|spleen|intestin|colon/i,'abdomen'],[/kidney|bladder|ureter/i,'urinary'],[/eye|retina(?!c)|lens|sclera|palpebr|tars/i,'eye'],[/femur|femoral|quadric|thigh/i,'thigh'],[/tibia|fibula|gastrocnem|soleus/i,'lower leg'],[/humer|brachi/i,'upper arm'],[/deltoid|scapul|clavic/i,'shoulder'],[/rib|pector|stern/i,'chest'],[/vertebra|lumbar|sacr/i,'back'],[/gyrus|sulcus|frontal|parietal|occipital/i,'head'],[/glute|hip/i,'hip'],[/hand|metacarp|carp|pollic/i,'hand'],[/foot|tars|metatars|halluc|plantar/i,'foot']];
