@@ -20,7 +20,7 @@ const camera = new THREE.PerspectiveCamera(35, innerWidth/innerHeight, .01, 50);
 camera.position.set(0, .9, 3.6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, .9, 0);
-controls.enableDamping = true; controls.minDistance = .25; controls.maxDistance = 7; controls.autoRotateSpeed = 1.5;
+controls.enableDamping = true; controls.zoomToCursor = true; controls.minDistance = .25; controls.maxDistance = 7; controls.autoRotateSpeed = 1.5;
 const body = new THREE.Group(); scene.add(body);
 const groups = {}, parts = [];
 
@@ -34,7 +34,7 @@ await Promise.all(Object.entries(LAYERS).map(async ([id, color]) => {
     node.traverse(o => {
       if (!o.isMesh) return;
       o.material = new THREE.MeshStandardMaterial({color, roughness:.55});
-      o.userData = {name, layer:id, node};
+      o.userData = {name, layer:id, node, color};
     });
     parts.push(node);
   }
@@ -59,7 +59,7 @@ const boxOf = re => { const b = new THREE.Box3(); parts.forEach(n => n.traverse(
 function shape(name, geo, color, pos, scale = [1,1,1]) {
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:.5}));
   m.position.copy(pos); m.scale.set(...scale);
-  m.userData = {name, layer:'organs', node:m, extra:true};
+  m.userData = {name, layer:'organs', node:m, extra:true, color};
   female.add(m); return m;
 }
 const V = (x,y,z) => new THREE.Vector3(x,y,z), ball = r => new THREE.SphereGeometry(r, 32, 24);
@@ -80,8 +80,42 @@ const tube = pts => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 
   }
 }
 
+// ---------- female skin: the skin mesh is male, so cut out the genital region and cover the gap ----------
+const skinMeshes = [];
+groups.skin.traverse(o => { if (o.isMesh) skinMeshes.push(o); });
+groups.skin.updateWorldMatrix(true, true);
+for (const m of skinMeshes) {
+  const p = m.geometry.attributes.position, ix = m.geometry.index, v = V(), cut = new Uint8Array(p.count);
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).sub(body.position);
+    cut[i] = Math.abs(v.x) < 0.05 && v.y > 0.665 && v.y < 0.83 && v.z > .05;
+  }
+  const keep = [];
+  for (let i = 0; i < ix.count; i += 3) {
+    const a = ix.getX(i), b = ix.getX(i+1), c = ix.getX(i+2);
+    if (!(cut[a] || cut[b] || cut[c])) keep.push(a, b, c);
+  }
+  m.userData.maleIndex = ix;
+  m.userData.femaleIndex = new THREE.BufferAttribute(new (p.count > 65535 ? Uint32Array : Uint16Array)(keep), 1);
+}
+{
+  const PROFILE = [[.62,.03],[.68,.05],[.72,.062],[.76,.076],[.80,.086],[.84,.093]];   // y, z of the body contour
+  const zAt = y => { for (let i = 1; i < PROFILE.length; i++) if (y <= PROFILE[i][0]) { const [y0,z0] = PROFILE[i-1], [y1,z1] = PROFILE[i]; return z0 + (z1 - z0) * (y - y0) / (y1 - y0); } return PROFILE.at(-1)[1]; };
+  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t*t*(3 - 2*t); };
+  const g = new THREE.PlaneGeometry(.2, .24, 24, 32), P = g.attributes.position;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = .74 + P.getY(i), edge = Math.hypot(x/.1, (y - .74)/.12);
+    P.setXYZ(i, x, y, zAt(y) - .012 * (x/.1)**2 - .04 * smooth(.7, 1, edge));   // edges sink below the skin so no seam shows
+  }
+  g.computeVertexNormals();
+  const patch = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color:LAYERS.skin, roughness:.55}));
+  patch.position.copy(body.position);
+  patch.userData = {name:'Skin', layer:'skin', extra:true, cover:true, color:LAYERS.skin};
+  female.add(patch);
+}
+
 // ---------- visibility ----------
-const MALE = /testi|penis|prostat|epididym|deferen|seminal|scrot|spermatic|cavernos|spongios|glans|cremaster|ejaculat/i;
+const MALE = /testi|penis|prostat|epididym|deferen|seminal|scrot|spermatic|cavernos|spongios|glans|cremaster|ejaculat|^urethra/i;
 const meshes = [];
 [body, female].forEach(g => g.traverse(o => { if (o.isMesh) meshes.push(o); }));
 female.children.forEach(m => m.userData.base = m.position.clone());
@@ -90,9 +124,10 @@ function apply() {
   for (const o of meshes) {
     const u = o.userData;
     let v = !(sex === 'female' && MALE.test(u.name));
-    if (u.extra) v = sex === 'female' && (u.breast ? groups.skin.visible || groups.muscles.visible : groups.organs.visible || !groups.skin.visible);
+    if (u.extra) v = sex === 'female' && (u.cover ? groups.skin.visible : u.breast ? groups.skin.visible || groups.muscles.visible : groups.organs.visible || !groups.skin.visible);
     o.visible = v && (!isolated || o === selected);
   }
+  for (const m of skinMeshes) m.geometry.setIndex(sex === 'female' ? m.userData.femaleIndex : m.userData.maleIndex);
   $('iso').setAttribute('aria-pressed', isolated);
 }
 const shown = o => o.visible && (o.userData.extra || groups[o.userData.layer].visible);
@@ -176,15 +211,22 @@ $('go').onclick = ask;
 $('query').onkeydown = e => { if (e.key === 'Enter') ask(); };
 
 // ---------- selection ----------
-function select(mesh) {
-  selected?.material.emissive.set(0);
-  selected = mesh; isolated &&= !!mesh;
+function paint(m, on, xray) {
+  if (!m) return;
+  m.userData.xray = on && xray;
+  m.material.color.set(on ? 0xffffff : m.userData.color);
+  m.material.emissive.set(on ? 0x666666 : 0);
+  m.material.depthTest = !m.userData.xray;   // search results show through other layers
+  m.renderOrder = m.userData.xray ? 10 : 0;
+}
+function select(mesh, xray = false) {
+  paint(selected, false);
+  selected = mesh; paint(mesh, true, xray); isolated &&= !!mesh;
   $('help').hidden = !mesh; $('advice').innerHTML = ''; $('query').value = '';
   $('info').classList.toggle('empty', !mesh);
   [...$('symptoms').children].forEach(x => x.setAttribute('aria-pressed', false));
   if (mesh) {
     const {name, layer} = mesh.userData;
-    mesh.material.emissive.set(0x1f8f7a);
     $('name').textContent = name;
     $('desc').textContent = INFO.find(([r]) => r.test(name))?.[1] ?? LAYER_INFO[layer];
   } else {
@@ -222,7 +264,7 @@ $('search').onchange = e => {
   const m = list.find(o => o.userData.name.toLowerCase() === q) ?? list.find(o => o.userData.name.toLowerCase().replace(/ \((left|right)\)/, '') === q) ?? list.find(o => o.userData.name.toLowerCase().includes(q));
   if (!m) { e.target.setCustomValidity('No part found. Try another name.'); e.target.reportValidity(); return; }
   if (!m.userData.extra) { groups[m.userData.layer].visible = true; sync(); }
-  isolated = false; select(m);
+  isolated = false; select(m, true);
   const c = new THREE.Box3().setFromObject(m).getCenter(V());
   fly(c, c.clone().add(V(0, 0, c.z < -.05 ? -1.2 : 1.2)));
 };
@@ -245,7 +287,7 @@ renderer.setAnimationLoop(() => {
   if (Math.abs(expand - spread) > .0005) {
     spread += (expand - spread) * k;
     parts.forEach(n => n.position.copy(n.userData.base).addScaledVector(n.userData.off, spread));
-    female.children.forEach(m => m.position.copy(m.userData.base).add(tmp.set(0, 0, spread * .6)));
+    female.children.forEach(m => { if (!m.userData.cover) m.position.copy(m.userData.base).add(tmp.set(0, 0, spread * .6)); });
   }
   controls.update(); renderer.render(scene, camera);
 });
