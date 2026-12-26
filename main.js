@@ -3,7 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {dress, shapeBody} from './body.js';
+import {dress, shapeBody} from './body.js?v=7';
 import {INFO, LAYER_INFO, AREA} from './info.js';
 
 const LAYERS = {skin:0xc99a7e, muscles:0xa8463d, skeleton:0xe6dac0, nerves:0xe8c64a, arteries:0xc0272d, veins:0x3a62b8, organs:0xb5706a};
@@ -118,11 +118,13 @@ function apply() {
   const sel = selected?.userData;
   for (const o of meshes) {
     const u = o.userData;
-    let v = !(sex === 'female' && MALE.test(u.name)) && !(u.sex && u.sex !== sex);
+    let v = !((sex === 'female' || (groups.skin.visible && !isolated)) && MALE.test(u.name)) && !(u.sex && u.sex !== sex);
     if (u.extra) v = sex === 'female' && groups.organs.visible;
     // a structure can be several meshes; isolated skin keeps its garments on
     // with the skin on, inner layers are hidden so they can't poke through it or the garments
-    if (groups.skin.visible && u.layer !== 'skin' && !isolated && !expand && !u.xray) v = false;
+    // skin turns see-through when an inner layer is on with it, so that layer shows
+    const ghost = u.layer === 'skin' && !isolated && Object.keys(LAYERS).some(id => id !== 'skin' && groups[id].visible);
+    if (u.layer === 'skin') { const m = o.material; m.transparent = ghost && !u.garment; m.opacity = ghost && !u.garment ? .28 : 1; m.depthWrite = !m.transparent; m.needsUpdate = true; o.renderOrder = m.transparent ? 1 : 0; u.ghost = m.transparent; }
     o.visible = v && (!isolated || u.node === sel.node || (sel.name === 'Skin' && !!u.garment));
     if (u.shapes) o.geometry = u.shapes[sex];
   }
@@ -249,7 +251,7 @@ $('close').onclick = () => select(null);
 const ray = new THREE.Raycaster();
 const pick = e => {
   ray.setFromCamera(new THREE.Vector2(e.clientX/innerWidth*2 - 1, 1 - e.clientY/innerHeight*2), camera);
-  return ray.intersectObjects(meshes.filter(shown), false)[0]?.object;
+  return ray.intersectObjects(meshes.filter(o => shown(o) && !o.userData.ghost), false)[0]?.object;
 };
 let down, last = 0;
 const el = renderer.domElement;
