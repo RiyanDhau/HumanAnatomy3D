@@ -34,3 +34,4 @@ input{accent-color:var(--hi)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #ask{display:flex;gap:6px;margin-bottom:8px}
 #ask input{flex:1;min-width:0}
+#iso:disabled{opacity:.4;cursor:default}

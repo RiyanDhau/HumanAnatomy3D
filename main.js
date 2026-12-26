@@ -3,6 +3,7 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+import {dress, shapeBody} from './body.js';
 import {INFO, LAYER_INFO, AREA} from './info.js';
 
 const LAYERS = {skin:0xc99a7e, muscles:0xa8463d, skeleton:0xe6dac0, nerves:0xe8c64a, arteries:0xc0272d, veins:0x3a62b8, organs:0xb5706a};
@@ -16,6 +17,7 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
 const sun = new THREE.DirectionalLight(0xffffff, 1.2); sun.position.set(2, 3, 3); scene.add(sun);
+const rim = new THREE.DirectionalLight(0xbfd4ff, .8); rim.position.set(-2, 2, -3); scene.add(rim);
 const camera = new THREE.PerspectiveCamera(35, innerWidth/innerHeight, .01, 50);
 camera.position.set(0, .9, 3.6);
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -73,45 +75,36 @@ const tube = pts => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 
     shape(`Fallopian tube (${side})`, tube([V(s*.022,.022,0), V(s*.05,.035,0), V(s*.07,.012,0)].map(v => v.add(p))), 0xe58aa8, V(0,0,0));
     shape(`Ovary (${side})`, ball(.014), 0xf0c6a0, p.clone().add(V(s*.065,0,0)), [1.3,1,1]);
   }
-  const chest = boxOf(/pectoralis major/i);
-  if (!chest.isEmpty()) for (const [s, side] of [[1,'left'],[-1,'right']]) {
-    const b = shape(`Breast (${side})`, ball(.055), 0xd8a58c, V(s*.085, chest.min.y + .06, chest.max.z - .012), [1,.95,.7]);
-    b.userData.breast = true;
-  }
 }
 
-// ---------- female skin: the skin mesh is male, so cut out the genital region and cover the gap ----------
-const skinMeshes = [];
-groups.skin.traverse(o => { if (o.isMesh) skinMeshes.push(o); });
-groups.skin.updateWorldMatrix(true, true);
-for (const m of skinMeshes) {
-  const p = m.geometry.attributes.position, ix = m.geometry.index, v = V(), cut = new Uint8Array(p.count);
-  for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).sub(body.position);
-    cut[i] = Math.abs(v.x) < 0.05 && v.y > 0.665 && v.y < 0.83 && v.z > .05;
-  }
-  const keep = [];
-  for (let i = 0; i < ix.count; i += 3) {
-    const a = ix.getX(i), b = ix.getX(i+1), c = ix.getX(i+2);
-    if (!(cut[a] || cut[b] || cut[c])) keep.push(a, b, c);
-  }
-  m.userData.maleIndex = ix;
-  m.userData.femaleIndex = new THREE.BufferAttribute(new (p.count > 65535 ? Uint32Array : Uint16Array)(keep), 1);
-}
+// ---------- body shapes and fitted undergarments ----------
+const toLocal = v => v.sub(body.position).divideScalar(s);
+const world = (m, i) => new THREE.Vector3().fromBufferAttribute(m.geometry.attributes.position, i).applyMatrix4(m.matrixWorld);
+// female versions of every internal layer, warped exactly like the skin so nothing pokes through
+for (const n of parts) n.traverse(o => {
+  if (!o.isMesh || o.userData.layer === 'skin') return;
+  const inv = o.matrixWorld.clone().invert(), g = o.geometry.clone(), P = o.geometry.attributes.position, a = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) shapeBody(world(o, i), true, false).applyMatrix4(inv).toArray(a, i * 3);
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3)); g.computeBoundingBox(); g.computeBoundingSphere();
+  o.userData.shapes = {male:o.geometry, female:g};
+});
 {
-  const PROFILE = [[.62,.03],[.68,.05],[.72,.062],[.76,.076],[.80,.086],[.84,.093]];   // y, z of the body contour
-  const zAt = y => { for (let i = 1; i < PROFILE.length; i++) if (y <= PROFILE[i][0]) { const [y0,z0] = PROFILE[i-1], [y1,z1] = PROFILE[i]; return z0 + (z1 - z0) * (y - y0) / (y1 - y0); } return PROFILE.at(-1)[1]; };
-  const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t*t*(3 - 2*t); };
-  const g = new THREE.PlaneGeometry(.2, .24, 24, 32), P = g.attributes.position;
-  for (let i = 0; i < P.count; i++) {
-    const x = P.getX(i), y = .74 + P.getY(i), edge = Math.hypot(x/.1, (y - .74)/.12);
-    P.setXYZ(i, x, y, zAt(y) - .012 * (x/.1)**2 - .04 * smooth(.7, 1, edge));   // edges sink below the skin so no seam shows
+  const pos = [], index = [], old = [];
+  groups.skin.traverse(o => { if (!o.isMesh) return; const start = pos.length, P = o.geometry.attributes.position, ix = o.geometry.index;
+    for (let i = 0; i < P.count; i++) pos.push(world(o, i));
+    for (let i = 0; i < (ix?.count ?? P.count); i++) index.push(start + (ix ? ix.getX(i) : i));
+    old.push(o); });
+  parts.filter(n => old.some(o => o.userData.node === n)).forEach(n => { parts.splice(parts.indexOf(n), 1); n.removeFromParent(); });
+  for (const sx of ['male', 'female']) {
+    const g = dress(pos, index, sx === 'female'), keys = {Skin:{}, Garment:{}};
+    for (const [k, geo] of Object.entries(g)) {
+      geo.applyMatrix4(groups.skin.matrixWorld.clone().invert());
+      const garment = k !== 'skin', color = {skin:LAYERS.skin, hem:0x26303d, cloth:0x3b4859}[k];
+      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:garment ? .92 : .68, envMapIntensity:.7, side:THREE.DoubleSide}));
+      m.userData = {name:!garment ? 'Skin' : sx === 'female' ? 'Bra and briefs' : 'Briefs', layer:'skin', sex:sx, garment, color, node:keys[garment ? 'Garment' : 'Skin']};
+      groups.skin.add(m);
+    }
   }
-  g.computeVertexNormals();
-  const patch = new THREE.Mesh(g, new THREE.MeshStandardMaterial({color:LAYERS.skin, roughness:.55}));
-  patch.position.copy(body.position);
-  patch.userData = {name:'Skin', layer:'skin', extra:true, cover:true, color:LAYERS.skin};
-  female.add(patch);
 }
 
 // ---------- visibility ----------
@@ -121,13 +114,18 @@ const meshes = [];
 female.children.forEach(m => m.userData.base = m.position.clone());
 let sex = 'male', selected = null, isolated = false;
 function apply() {
+  const sel = selected?.userData;
   for (const o of meshes) {
     const u = o.userData;
-    let v = !(sex === 'female' && MALE.test(u.name));
-    if (u.extra) v = sex === 'female' && (u.cover ? groups.skin.visible : u.breast ? groups.skin.visible || groups.muscles.visible : groups.organs.visible || !groups.skin.visible);
-    o.visible = v && (!isolated || o === selected);
+    let v = !(sex === 'female' && MALE.test(u.name)) && !(u.sex && u.sex !== sex);
+    if (u.extra) v = sex === 'female' && groups.organs.visible;
+    // a structure can be several meshes; isolated skin keeps its garments on
+    // with the skin on, inner layers are hidden so they can't poke through it or the garments
+    if (groups.skin.visible && u.layer !== 'skin' && !isolated && !expand && !u.xray) v = false;
+    o.visible = v && (!isolated || u.node === sel.node || (sel.name === 'Skin' && !!u.garment));
+    if (u.shapes) o.geometry = u.shapes[sex];
   }
-  for (const m of skinMeshes) m.geometry.setIndex(sex === 'female' ? m.userData.femaleIndex : m.userData.maleIndex);
+  $('iso').disabled = !selected;
   $('iso').setAttribute('aria-pressed', isolated);
 }
 const shown = o => o.visible && (o.userData.extra || groups[o.userData.layer].visible);
@@ -160,10 +158,20 @@ for (const b of $('views').children) b.onclick = () => {
   const [x, z] = DIR[b.textContent]; fly(V(0,.9,0), V(x*far(), .9, z*far()));
 };
 let expand = 0;
-$('ex').oninput = e => expand = +e.target.value;
-$('iso').onclick = () => { if (selected) { isolated = !isolated; apply(); } };
+$('ex').oninput = e => { expand = +e.target.value; apply(); };
+let before = null;
+$('iso').onclick = () => {
+  if (!selected) return;
+  isolated = !isolated; apply();
+  if (isolated) {
+    before = {target:controls.target.clone(), pos:camera.position.clone()};
+    const box = new THREE.Box3(); meshes.filter(shown).forEach(o => box.expandByObject(o));
+    const c = box.getCenter(V()), d = Math.max(box.getSize(V()).length() * 1.7, .4);
+    fly(c, camera.position.clone().sub(controls.target).setLength(d).add(c));
+  } else if (before) fly(before.target, before.pos);
+};
 $('spin').onclick = e => { controls.autoRotate = !controls.autoRotate; e.target.setAttribute('aria-pressed', controls.autoRotate); };
-$('all').onclick = () => { select(null); show(MODES.Muscles); mark('Muscles'); $('ex').value = expand = 0; fly(V(0,.9,0), V(0,.9,far())); };
+$('all').onclick = () => { select(null); show(MODES.Muscles); mark('Muscles'); $('ex').value = expand = 0; apply(); fly(V(0,.9,0), V(0,.9,far())); };
 document.querySelectorAll('[data-sex]').forEach(b => b.onclick = () => {
   sex = b.dataset.sex; select(null); apply();
   document.querySelectorAll('[data-sex]').forEach(x => x.setAttribute('aria-pressed', x === b));
@@ -214,14 +222,14 @@ $('query').onkeydown = e => { if (e.key === 'Enter') ask(); };
 function paint(m, on, xray) {
   if (!m) return;
   m.userData.xray = on && xray;
-  m.material.color.set(on ? 0xffffff : m.userData.color);
-  m.material.emissive.set(on ? 0x666666 : 0);
+  m.material.color.set(m.userData.color);
+  m.material.emissive.set(on ? 0x1f6f8b : 0);
   m.material.depthTest = !m.userData.xray;   // search results show through other layers
   m.renderOrder = m.userData.xray ? 10 : 0;
 }
 function select(mesh, xray = false) {
-  paint(selected, false);
-  selected = mesh; paint(mesh, true, xray); isolated &&= !!mesh;
+  meshes.filter(m => m.userData.node === selected?.userData.node).forEach(m => paint(m, false));
+  selected = mesh; if (mesh) meshes.filter(m => m.userData.node === mesh.userData.node).forEach(m => paint(m, true, xray)); isolated &&= !!mesh;
   $('help').hidden = !mesh; $('advice').innerHTML = ''; $('query').value = '';
   $('info').classList.toggle('empty', !mesh);
   [...$('symptoms').children].forEach(x => x.setAttribute('aria-pressed', false));
@@ -259,7 +267,7 @@ el.onpointerleave = () => $('tip').hidden = true;
 for (const n of new Set(meshes.map(o => o.userData.name))) $('names').append(new Option(n));
 $('search').onchange = e => {
   const q = e.target.value.trim().toLowerCase(); if (!q) return;
-  const ok = o => !(sex === 'female' ? MALE.test(o.userData.name) : o.userData.extra);
+  const ok = o => !(o.userData.sex && o.userData.sex !== sex) && !(sex === 'female' ? MALE.test(o.userData.name) : o.userData.extra);
   const list = meshes.filter(ok);
   const m = list.find(o => o.userData.name.toLowerCase() === q) ?? list.find(o => o.userData.name.toLowerCase().replace(/ \((left|right)\)/, '') === q) ?? list.find(o => o.userData.name.toLowerCase().includes(q));
   if (!m) { e.target.setCustomValidity('No part found. Try another name.'); e.target.reportValidity(); return; }
@@ -287,7 +295,7 @@ renderer.setAnimationLoop(() => {
   if (Math.abs(expand - spread) > .0005) {
     spread += (expand - spread) * k;
     parts.forEach(n => n.position.copy(n.userData.base).addScaledVector(n.userData.off, spread));
-    female.children.forEach(m => { if (!m.userData.cover) m.position.copy(m.userData.base).add(tmp.set(0, 0, spread * .6)); });
+    female.children.forEach(m => m.position.copy(m.userData.base).add(tmp.set(0, 0, spread * .6)));
   }
   controls.update(); renderer.render(scene, camera);
 });
