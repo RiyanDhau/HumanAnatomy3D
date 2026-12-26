@@ -100,7 +100,8 @@ for (const n of parts) n.traverse(o => {
     for (const [k, geo] of Object.entries(g)) {
       geo.applyMatrix4(groups.skin.matrixWorld.clone().invert());
       const garment = k !== 'skin', color = {skin:LAYERS.skin, hem:0x26303d, cloth:0x3b4859}[k];
-      const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({color, roughness:garment ? .92 : .68, envMapIntensity:.7, side:THREE.DoubleSide}));
+      const look = {color, roughness:garment ? .95 : .68, envMapIntensity:.7, side:THREE.DoubleSide};
+      const m = new THREE.Mesh(geo, garment ? new THREE.MeshPhysicalMaterial({...look, sheen:.6, sheenRoughness:.8, sheenColor:0x8fa3c4}) : new THREE.MeshStandardMaterial(look));
       m.userData = {name:!garment ? 'Skin' : sx === 'female' ? 'Bra and briefs' : 'Briefs', layer:'skin', sex:sx, garment, color, node:keys[garment ? 'Garment' : 'Skin']};
       groups.skin.add(m);
     }

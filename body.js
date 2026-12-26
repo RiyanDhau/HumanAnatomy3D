@@ -18,15 +18,33 @@ export function shapeBody(p, female, skin) {
   p.x += Math.sign(p.x) * Math.min(ax, .17) * (curve(WIDTH, p.y) - 1);   // arms shift with the torso, keeping their thickness
   return p;
 }
-// Positive inside the garment. Zero is the hem.
+// Positive inside the garment, zero at the edge. Scaling a term down widens that edge's elastic band.
 export function briefs(p, female) {
-  const ax = Math.abs(p.x), top = female ? .965 : .995;
-  const low = female ? .735 + Math.max(0, ax - .022) * (p.z > 0 ? 1.25 : .7) : .73 + Math.max(0, ax - .05) * .7;
-  return Math.min(top - p.y, p.y - low, .187 - ax);
+  const ax = Math.abs(p.x), front = p.z > 0;
+  const top = (female ? .965 : .995) - (front ? .014 * Math.max(0, 1 - (ax/.17)**2) : 0);   // waist dips at the front
+  const t = Math.max(0, ax - .02) / .17;
+  const low = female ? .735 + (front ? .21 * t**1.35 : .14 * t**1.15) : .715 + .012 * Math.min(1, ax/.1);   // male: trunks
+  const gusset = .02 * Math.max(0, 1 - (ax/.04)**2);   // fabric continues under the crotch
+  return Math.min((top - p.y) * .4, p.y - low + gusset, .187 - ax);
 }
 export function bra(p) {
-  const ax = Math.abs(p.x), top = p.z > 0 ? 1.278 + Math.min(ax, .08) * .45 : 1.235;
-  return Math.max(Math.min(p.y - 1.175, top - p.y, .165 - ax), Math.min(.009 - Math.abs(ax - .082), p.y - 1.21, 1.52 - p.y));
+  const ax = Math.abs(p.x), top = p.z > 0 ? 1.258 + .05 * Math.exp(-(((ax - .083)/.042)**2)) : 1.232;
+  const band = Math.min((p.y - 1.172) * .5, top - p.y, .158 - ax);
+  return Math.max(band, Math.min(.008 - Math.abs(ax - .083), p.y - 1.22, 1.52 - p.y));
+}
+// Relaxes the surface where fabric sits, so anatomy under it does not print through.
+function relax(g, female) {
+  const P = g.attributes.position, ix = g.index.array, near = [...Array(P.count)].map(() => new Set());
+  for (let i = 0; i < ix.length; i += 3) for (let k = 0; k < 3; k++) { const a = ix[i+k], b = ix[i+(k+1)%3]; near[a].add(b); near[b].add(a); }
+  const p = new V3(), sum = new V3(), crotch = [], chest = [];
+  for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i);
+    if (Math.abs(p.x) < .085 && p.y > .68 && p.y < .93 && p.z > -.02) crotch.push(i);
+    else if (female && bra(p) > 0) chest.push(i); }
+  for (const [list, rounds] of [[crotch, 220], [chest, 14]]) for (let r = 0; r < rounds; r++) {
+    const next = list.map(i => { sum.set(0,0,0); for (const j of near[i]) sum.add(p.fromBufferAttribute(P, j));
+      return p.fromBufferAttribute(P, i).clone().lerp(sum.divideScalar(near[i].size), .6); });
+    list.forEach((i, k) => P.setXYZ(i, next[k].x, next[k].y, next[k].z));
+  }
 }
 function clip(tri, level, above) {
   const out = [];
@@ -41,7 +59,7 @@ function clip(tri, level, above) {
 export function dress(pos, index, female) {
   let g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos.flatMap(p => shapeBody(p.clone(), female, true).toArray()), 3));
-  g.setIndex(index); g = mergeVertices(g, 1e-5); g.computeVertexNormals();
+  g.setIndex(index); g = mergeVertices(g, 1e-5); relax(g, female); g.computeVertexNormals();
   const P = g.attributes.position, N = g.attributes.normal, ix = g.index, HEM = .006;
   const verts = [...Array(P.count)].map((_, i) => {
     const p = new V3().fromBufferAttribute(P, i), f = female ? Math.max(briefs(p, true), bra(p)) : briefs(p, false);
